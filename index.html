@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Configurable Mock WhatsApp Chat</title>
+  <style>
+    /* Reset and base styling */
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    body {
+      font-family: Arial, sans-serif;
+      background-color: #e5ddd5;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+    }
+    .chat-container {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      max-width: 600px;
+      height: 90vh;
+      border: 1px solid #ccc;
+      border-radius: 5px;
+      background-color: #fff;
+      overflow: hidden;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+    }
+    .chat-header {
+      background-color: #075e54;
+      color: #fff;
+      padding: 10px 15px;
+      font-size: 1.2rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .chat-header .title {
+      display: flex;
+      align-items: center;
+    }
+    .chat-header .title img {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      margin-right: 10px;
+    }
+    .settings-toggle {
+      cursor: pointer;
+      font-size: 1.2rem;
+      user-select: none;
+    }
+    .messages {
+      flex: 1;
+      padding: 15px;
+      background-color: #ece5dd;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+    }
+    .message {
+      max-width: 75%;
+      margin-bottom: 10px;
+      padding: 10px;
+      border-radius: 7.5px;
+      display: inline-block;
+      word-break: break-word;
+    }
+    .message.sent {
+      background-color: #dcf8c6;
+      align-self: flex-end;
+    }
+    .message.received {
+      background-color: #fff;
+      align-self: flex-start;
+    }
+    .chat-input {
+      display: flex;
+      padding: 10px;
+      background-color: #f0f0f0;
+      border-top: 1px solid #ddd;
+    }
+    .chat-input input {
+      flex: 1;
+      padding: 10px;
+      border: 1px solid #ccc;
+      border-radius: 20px;
+      outline: none;
+      font-size: 1rem;
+    }
+    .chat-input button {
+      margin-left: 10px;
+      padding: 10px 20px;
+      background-color: #075e54;
+      color: #fff;
+      border: none;
+      border-radius: 20px;
+      cursor: pointer;
+      font-size: 1rem;
+    }
+    .chat-input button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+    /* Settings panel styles */
+    .settings-panel {
+      position: absolute;
+      top: 50px;
+      right: 10px;
+      width: 300px;
+      background-color: #ffffff;
+      border: 1px solid #ccc;
+      border-radius: 5px;
+      padding: 15px;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+      display: none;
+      z-index: 10;
+    }
+    .settings-panel.show {
+      display: block;
+    }
+    .settings-panel label {
+      display: block;
+      margin-bottom: 10px;
+      font-size: 0.9rem;
+    }
+    .settings-panel input {
+      width: 100%;
+      padding: 5px;
+      margin-top: 3px;
+      border: 1px solid #ccc;
+      border-radius: 3px;
+    }
+    .settings-panel button {
+      margin-top: 10px;
+      width: 100%;
+      padding: 8px;
+      border: none;
+      border-radius: 3px;
+      background-color: #075e54;
+      color: #fff;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="chat-container">
+    <div class="chat-header">
+      <div class="title">
+        <img id="profileImage" src="https://cdn-icons-png.flaticon.com/512/847/847969.png" alt="Profile Image">
+        <span id="headerName">External Chat Service</span>
+      </div>
+      <div class="settings-toggle" id="settingsToggle">⚙️</div>
+    </div>
+    <div class="settings-panel" id="settingsPanel">
+      <label>API Key:
+        <input type="text" id="apiKeyInput" placeholder="Enter API Key" value="">
+      </label>
+      <label>Tenant Name:
+        <input type="text" id="tenantNameInput" placeholder="Enter Tenant Name" value="">
+      </label>
+      <label>Agent ID:
+        <input type="text" id="agentIdInput" placeholder="Enter Agent ID" value="">
+      </label>
+      <label>Agent's Name:
+        <input type="text" id="agentNameInput" placeholder="Agent's display name" value="">
+      </label>
+      <label>Profile Image URL:
+        <input type="text" id="profileImageInput" placeholder="URL to avatar image" value="">
+      </label>
+      <button id="resetBtn">Reset Connection</button>
+    </div>
+    <div class="messages" id="messages"></div>
+    <div class="chat-input">
+      <input type="text" id="messageInput" placeholder="Type a message" autocomplete="off">
+      <button id="sendBtn">Send</button>
+    </div>
+  </div>
+  <script>
+    // Base WebSocket URL without query parameters
+    const baseUrl = 'wss://db-connector-ge38.onrender.com/chat';
+
+    const settingsToggle = document.getElementById('settingsToggle');
+    const settingsPanel = document.getElementById('settingsPanel');
+    const apiKeyInput = document.getElementById('apiKeyInput');
+    const tenantNameInput = document.getElementById('tenantNameInput');
+    const agentIdInput = document.getElementById('agentIdInput');
+    const agentNameInput = document.getElementById('agentNameInput');
+    const profileImageInput = document.getElementById('profileImageInput');
+    const resetBtn = document.getElementById('resetBtn');
+    const messagesDiv = document.getElementById('messages');
+    const input = document.getElementById('messageInput');
+    const sendBtn = document.getElementById('sendBtn');
+    const headerName = document.getElementById('headerName');
+    const profileImage = document.getElementById('profileImage');
+
+    let ws;
+
+    /**
+     * Append a message to the chat display.
+     * @param {string} text - The text to display.
+     * @param {'sent' | 'received'} type - Message type for styling.
+     */
+    function appendMessage(text, type) {
+      const msgEl = document.createElement('div');
+      msgEl.classList.add('message', type);
+      msgEl.textContent = text;
+      messagesDiv.appendChild(msgEl);
+      messagesDiv.scrollTop = messagesDiv.scrollHeight;
+    }
+
+    /**
+     * Compose the WebSocket URL from input parameters.
+     * @returns {string} Full WebSocket URL with query string.
+     */
+    function composeUrl() {
+      const apiKey = encodeURIComponent(apiKeyInput.value.trim());
+      const tenant = encodeURIComponent(tenantNameInput.value.trim());
+      const agent = encodeURIComponent(agentIdInput.value.trim());
+      const params = [];
+      if (apiKey) params.push(`apiKey=${apiKey}`);
+      if (tenant) params.push(`tenantName=${tenant}`);
+      if (agent) params.push(`agentId=${agent}`);
+      return params.length ? `${baseUrl}?${params.join('&')}` : baseUrl;
+    }
+
+    /**
+     * Extract JSON substring from raw string if possible.
+     */
+    function extractJson(raw) {
+      if (typeof raw !== 'string') return raw;
+      const first = raw.indexOf('{');
+      const last = raw.lastIndexOf('}');
+      if (first !== -1 && last !== -1 && last > first) {
+        return raw.substring(first, last + 1);
+      }
+      return raw;
+    }
+
+    /**
+     * Establish a new WebSocket connection using current parameters.
+     */
+    function connect() {
+      const url = composeUrl();
+      try {
+        ws = new WebSocket(url);
+      } catch (err) {
+        appendMessage('Failed to create WebSocket: ' + err.message, 'received');
+        return;
+      }
+      ws.onopen = () => {
+        appendMessage('Connected to the service.', 'received');
+      };
+      ws.onmessage = (event) => {
+        // Parse JSON and display messages for both 'system' and 'agent' speakers
+        const rawData = event.data;
+        try {
+          const jsonStr = extractJson(rawData);
+          const parsed = typeof jsonStr === 'string' ? JSON.parse(jsonStr) : jsonStr;
+          let payload = parsed;
+          if (parsed && typeof parsed === 'object' && parsed.data && typeof parsed.data === 'object') {
+            payload = parsed.data;
+          }
+          const speaker = (payload.speaker || payload.role || '').toLowerCase();
+          const text = payload.text || payload.message || payload.content;
+          if ((speaker === 'system' || speaker === 'agent') && typeof text === 'string') {
+            appendMessage(text, 'received');
+          }
+        } catch (err) {
+          // ignore messages that are not valid JSON or missing fields
+        }
+      };
+      ws.onclose = () => {
+        appendMessage('Disconnected from the service.', 'received');
+      };
+      ws.onerror = () => {
+        appendMessage('Error communicating with the service.', 'received');
+      };
+    }
+
+    /**
+     * Reset the current WebSocket connection, clear messages, update header and reconnect.
+     */
+    function resetConnection() {
+      if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+        ws.close();
+      }
+      messagesDiv.innerHTML = '';
+      const name = agentNameInput.value.trim();
+      headerName.textContent = name || 'External Chat Service';
+      const imgUrl = profileImageInput.value.trim();
+      if (imgUrl) {
+        profileImage.src = imgUrl;
+      }
+      connect();
+    }
+
+    // Toggle settings panel visibility
+    settingsToggle.addEventListener('click', () => {
+      settingsPanel.classList.toggle('show');
+    });
+
+    // Attach reset connection to button
+    resetBtn.addEventListener('click', () => {
+      resetConnection();
+    });
+
+    // Send a message through WebSocket
+    function sendMessage() {
+      const text = input.value.trim();
+      if (!text) return;
+      if (!ws || ws.readyState !== WebSocket.OPEN) {
+        appendMessage('Connection not open. Unable to send message.', 'received');
+        return;
+      }
+      ws.send(text);
+      appendMessage(text, 'sent');
+      input.value = '';
+    }
+
+    sendBtn.addEventListener('click', sendMessage);
+    input.addEventListener('keypress', (event) => {
+      if (event.key === 'Enter') {
+        sendMessage();
+      }
+    });
+
+    // Start connection on page load
+    connect();
+  </script>
+</body>
+</html>
